@@ -1,1 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Bunny Run</title>
+<style>
+  html,body{margin:0;height:100%;background:#ffe0ec;font-family:Menlo,Consolas,monospace;overflow:hidden;touch-action:none}
+  #wrap{display:flex;align-items:center;justify-content:center;height:100%}
+  canvas{width:100%;max-width:960px;height:auto;background:#ffe9f1;border-radius:12px;box-shadow:0 6px 24px #c9709a55;image-rendering:auto}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="800" height="300"></canvas></div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 800, H = 300, GROUND = 240;
+const INK = '#99336b';
+
+// Optional: put a transparent "bunny.png" next to this file to use your photo cutout.
+const bunnyImg = new Image(); let bunnyImgOk = false;
+bunnyImg.onload = () => bunnyImgOk = true; bunnyImg.src = 'bunny.png';
+
+let hi = +localStorage.getItem('bunnyHi') || 0;
+let state = 'ready', score = 0, speed = 6, frame = 0, obstacles = [], nextSpawn = 60, bgX = 0;
+const bunny = { x: 70, y: GROUND, vy: 0, w: 58, h: 62, duck: false, onGround: true };
+
+function reset() {
+  score = 0; speed = 6; frame = 0; obstacles = []; nextSpawn = 60;
+  Object.assign(bunny, { y: GROUND, vy: 0, duck: false, onGround: true });
+  state = 'play';
+}
+function jump() {
+  if (state !== 'play') { reset(); return; }
+  if (bunny.onGround) { bunny.vy = -13.2; bunny.onGround = false; bunny.duck = false; }
+}
+function setDuck(d) {
+  if (state !== 'play') return;
+  bunny.duck = d;
+  if (d && !bunny.onGround) bunny.vy = Math.max(bunny.vy, 10);
+}
+
+addEventListener('keydown', e => {
+  if (['Space','ArrowUp','KeyW'].includes(e.code)) { e.preventDefault(); if (!e.repeat) jump(); }
+  if (['ArrowDown','KeyS'].includes(e.code)) { e.preventDefault(); setDuck(true); }
+});
+addEventListener('keyup', e => { if (['ArrowDown','KeyS'].includes(e.code)) setDuck(false); });
+let touchY = null;
+cv.addEventListener('touchstart', e => { e.preventDefault(); touchY = e.touches[0].clientY; if (state !== 'play') reset(); }, {passive:false});
+cv.addEventListener('touchmove', e => { e.preventDefault(); if (touchY !== null && e.touches[0].clientY - touchY > 25) setDuck(true); }, {passive:false});
+cv.addEventListener('touchend', e => { e.preventDefault(); if (bunny.duck) setDuck(false); else if (touchY !== null) jump(); touchY = null; }, {passive:false});
+cv.addEventListener('mousedown', jump);
+
+// ---------- Obstacles ----------
+const TYPES = [
+  { name:'shirt',   w:44, h:34, y:0,  draw: drawShirt },
+  { name:'toy',     w:40, h:42, y:0,  draw: drawToy },
+  { name:'drawing', w:38, h:46, y:0,  draw: drawDrawing },
+  { name:'chair',   w:52, h:78, y:0,  draw: drawChair },
+  { name:'rug',     w:120,h:12, y:0,  draw: drawRug },
+  { name:'lamp',    w:44, h:40, y:62, draw: drawLamp, air:true }   // hanging: duck!
+];
+function spawn() {
+  const pool = TYPES.filter(t => !t.air || score > 250);
+  const t = pool[Math.floor(Math.random() * pool.length)];
+  obstacles.push({ ...t, x: W + 20 });
+  const gap = 55 + Math.random() * 60;
+  nextSpawn = gap * (speed / 6) + 35 + (t.name === 'rug' ? 15 : 0);
+}
+
+function drawShirt(o, x, y) {
+  ctx.fillStyle = '#6ec6ff'; ctx.strokeStyle = '#2f7fb8'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x+12,y-34); ctx.lineTo(x,y-24); ctx.lineTo(x+6,y-16); ctx.lineTo(x+10,y-19);
+  ctx.lineTo(x+10,y); ctx.lineTo(x+34,y); ctx.lineTo(x+34,y-19); ctx.lineTo(x+38,y-16);
+  ctx.lineTo(x+44,y-24); ctx.lineTo(x+32,y-34); ctx.quadraticCurveTo(x+22,y-26,x+12,y-34);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+function drawToy(o, x, y) { // teddy bear
+  ctx.fillStyle = '#c98b55'; ctx.strokeStyle = '#8a5a30'; ctx.lineWidth = 2;
+  [[x+9,y-38,6],[x+31,y-38,6]].forEach(([a,b,r]) => { ctx.beginPath(); ctx.arc(a,b,r,0,7); ctx.fill(); ctx.stroke(); });
+  ctx.beginPath(); ctx.ellipse(x+20,y-14,14,14,0,0,7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x+20,y-30,11,0,7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f3d3b0'; ctx.beginPath(); ctx.ellipse(x+20,y-27,5,4,0,0,7); ctx.fill();
+  ctx.fillStyle = '#333'; ctx.fillRect(x+15,y-34,2,3); ctx.fillRect(x+24,y-34,2,3); ctx.fillRect(x+19,y-29,3,2);
+}
+function drawDrawing(o, x, y) { // paper with crayon scribble
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#bbb'; ctx.lineWidth = 2;
+  ctx.fillRect(x+2,y-46,34,44); ctx.strokeRect(x+2,y-46,34,44);
+  ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x+14,y-32,6,0,7); ctx.stroke();
+  ctx.strokeStyle = '#ffd33d'; ctx.beginPath(); ctx.moveTo(x+8,y-12); ctx.lineTo(x+18,y-20); ctx.lineTo(x+28,y-10); ctx.stroke();
+  ctx.strokeStyle = '#4caf50'; ctx.beginPath(); ctx.moveTo(x+22,y-38); ctx.lineTo(x+30,y-30); ctx.stroke();
+}
+function drawChair(o, x, y) {
+  ctx.fillStyle = '#b07a4f'; ctx.strokeStyle = '#6d4526'; ctx.lineWidth = 2;
+  ctx.fillRect(x+4,y-78,8,78); ctx.strokeRect(x+4,y-78,8,78);          // back leg/post
+  ctx.fillRect(x+4,y-72,40,26); ctx.strokeRect(x+4,y-72,40,26);        // backrest
+  ctx.fillRect(x+4,y-38,46,8); ctx.strokeRect(x+4,y-38,46,8);          // seat
+  ctx.fillRect(x+42,y-30,8,30); ctx.strokeRect(x+42,y-30,8,30);        // front leg
+}
+function drawRug(o, x, y) {
+  ctx.fillStyle = '#b57ad9'; ctx.beginPath(); ctx.ellipse(x+60,y-6,60,8,0,0,7); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([6,5]);
+  ctx.beginPath(); ctx.ellipse(x+60,y-6,48,5,0,0,7); ctx.stroke(); ctx.setLineDash([]);
+}
+function drawLamp(o, x, y) { // y is the bottom of the shade
+  ctx.strokeStyle = '#777'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x+22,0); ctx.lineTo(x+22,y-36); ctx.stroke();
+  ctx.fillStyle = '#ffd966'; ctx.strokeStyle = '#c9a227';
+  ctx.beginPath(); ctx.moveTo(x+12,y-36); ctx.lineTo(x+32,y-36); ctx.lineTo(x+44,y-6); ctx.lineTo(x,y-6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff8c4'; ctx.beginPath(); ctx.arc(x+22,y-2,6,0,7); ctx.fill();
+}
+
+// ---------- Bunny ----------
+function drawBunny(b, t) {
+  const bob = b.onGround && state === 'play' ? Math.sin(t * 0.4) * 1.5 : 0;
+  const sy = b.duck ? 0.58 : 1;
+  ctx.save();
+  ctx.translate(b.x + b.w/2, b.y + bob);
+  ctx.scale(1, sy);
+  if (bunnyImgOk) {
+    const ratio = bunnyImg.width / bunnyImg.height, h = b.h + 6;
+    ctx.drawImage(bunnyImg, -h*ratio/2, -h, h*ratio, h);
+    ctx.restore(); return;
+  }
+  const pink = '#f7c6d0', light = '#fbdde3', dark = '#e8a3b5';
+  // flop ears (outer fluffy sherpa)
+  ctx.fillStyle = dark;
+  ctx.save(); ctx.rotate(-0.5 + Math.sin(t*0.3)*0.04); ctx.beginPath(); ctx.ellipse(-26,-48,10,20,0,0,7); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.rotate( 0.5 - Math.sin(t*0.3)*0.04); ctx.beginPath(); ctx.ellipse( 26,-48,10,20,0,0,7); ctx.fill(); ctx.restore();
+  // body
+  ctx.fillStyle = pink; ctx.beginPath(); ctx.ellipse(0,-22,24,22,0,0,7); ctx.fill();
+  // feet
+  ctx.beginPath(); ctx.ellipse(-14,-3,11,6,0,0,7); ctx.ellipse(14,-3,11,6,0,0,7); ctx.fill();
+  // head
+  ctx.fillStyle = light; ctx.beginPath(); ctx.ellipse(0,-44,22,17,0,0,7); ctx.fill();
+  // face
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.ellipse(0,-47,3.5,2.5,0,0,7); ctx.fill();
+  ctx.strokeStyle = '#222'; ctx.lineWidth = 1.5; ctx.beginPath();
+  ctx.moveTo(0,-45); ctx.lineTo(0,-42); ctx.moveTo(0,-42); ctx.quadraticCurveTo(-4,-38,-7,-41);
+  ctx.moveTo(0,-42); ctx.quadraticCurveTo(4,-38,7,-41); ctx.stroke();
+  ctx.strokeStyle = '#999'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.moveTo(-10,-45); ctx.lineTo(-20,-47); ctx.moveTo(-10,-42); ctx.lineTo(-20,-41);
+  ctx.moveTo(10,-45); ctx.lineTo(20,-47); ctx.moveTo(10,-42); ctx.lineTo(20,-41); ctx.stroke();
+  // eyes (closed, happy)
+  ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5; ctx.beginPath();
+  ctx.arc(-9,-52,3,0.2,Math.PI-0.2); ctx.arc(9,-52,3,0.2,Math.PI-0.2); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- Background ----------
+function drawRoom() {
+  ctx.fillStyle = '#ffe3ee'; ctx.fillRect(0,0,W,GROUND);
+  // stripes on wall
+  ctx.fillStyle = '#ffd7e7';
+  for (let i = -1; i < 14; i++) { const x = ((i*64 - bgX*0.3) % (W+64)); ctx.fillRect(x,0,28,GROUND); }
+  // window
+  const wx = ((300 - bgX*0.2) % (W+200) + W+200) % (W+200) - 100;
+  ctx.fillStyle = '#bfe6ff'; ctx.fillRect(wx,40,110,80);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.strokeRect(wx,40,110,80);
+  ctx.beginPath(); ctx.moveTo(wx+55,40); ctx.lineTo(wx+55,120); ctx.moveTo(wx,80); ctx.lineTo(wx+110,80); ctx.stroke();
+  // star decorations
+  ctx.fillStyle = '#fff6a8'; ctx.font = '18px sans-serif';
+  for (let i = 0; i < 4; i++) { const x = ((i*260 - bgX*0.5) % (W+60) + W+60) % (W+60) - 30; ctx.fillText('★', x, 30 + (i%2)*25); }
+  // floor
+  ctx.fillStyle = '#e0b88e'; ctx.fillRect(0,GROUND,W,H-GROUND);
+  ctx.strokeStyle = '#c99d72'; ctx.lineWidth = 2;
+  for (let i = 0; i < 20; i++) { const x = ((i*70 - bgX) % (W+70) + W+70) % (W+70) - 35; ctx.beginPath(); ctx.moveTo(x,GROUND); ctx.lineTo(x-20,H); ctx.stroke(); }
+  ctx.fillStyle = '#c99d72'; ctx.fillRect(0,GROUND-4,W,6); // baseboard
+}
+
+// ---------- Loop ----------
+function hitbox(b) {
+  const h = b.duck ? 34 : b.h - 6;
+  return { x: b.x + 10, y: b.y - h, w: b.w - 20, h };
+}
+function collide(o) {
+  const a = hitbox(bunny);
+  const oy = GROUND - o.y - o.h, ox = o.x + 5;
+  const ow = o.w - 10, oh = o.h - (o.name === 'rug' ? 0 : 4);
+  if (o.air) return a.x < ox+ow && a.x+a.w > ox && a.y < oy+oh && a.y+a.h > oy;
+  return a.x < ox+ow && a.x+a.w > ox && a.y < GROUND-o.y-(o.h-oh) && a.y+a.h > GROUND-o.y-o.h;
+}
+
+function update() {
+  frame++;
+  if (state !== 'play') return;
+  speed = Math.min(6 + score / 120, 14);
+  bgX += speed;
+  bunny.vy += 0.7; bunny.y += bunny.vy;
+  if (bunny.y >= GROUND) { bunny.y = GROUND; bunny.vy = 0; bunny.onGround = true; }
+  nextSpawn -= speed;
+  if (nextSpawn <= 0) spawn();
+  obstacles.forEach(o => o.x -= speed);
+  obstacles = obstacles.filter(o => o.x > -140);
+  score += speed * 0.06;
+  if (obstacles.some(collide)) {
+    state = 'over';
+    if (score > hi) { hi = Math.floor(score); localStorage.setItem('bunnyHi', hi); }
+    if (navigator.vibrate) navigator.vibrate(120);
+  }
+}
+
+function draw() {
+  drawRoom();
+  obstacles.forEach(o => {
+    if (o.air) o.draw(o, o.x, GROUND - o.y);          // hanging
+    else o.draw(o, o.x, GROUND);
+  });
+  drawBunny(bunny, frame);
+  ctx.fillStyle = INK; ctx.font = 'bold 18px Menlo, Consolas, monospace'; ctx.textAlign = 'right';
+  ctx.fillText('HI ' + String(Math.floor(hi)).padStart(5,'0') + '   ' + String(Math.floor(score)).padStart(5,'0'), W-16, 28);
+  ctx.textAlign = 'center';
+  if (state === 'ready') {
+    ctx.font = 'bold 22px Menlo, Consolas, monospace';
+    ctx.fillText('BUNNY RUN', W/2, 110);
+    ctx.font = '14px Menlo, Consolas, monospace';
+    ctx.fillText('Space / tap = jump   ↓ / swipe down = duck', W/2, 138);
+    ctx.fillText('Press space or tap to start', W/2, 160);
+  } else if (state === 'over') {
+    ctx.font = 'bold 22px Menlo, Consolas, monospace';
+    ctx.fillText('G A M E   O V E R', W/2, 110);
+    ctx.font = '14px Menlo, Consolas, monospace';
+    ctx.fillText('Space or tap to hop again', W/2, 140);
+  }
+}
+(function loop() { update(); draw(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>
 
